@@ -1,11 +1,11 @@
 Recieved Hathi Trust overalp report based on our heloding sent in 2018. A bit out of date, but still useful.
 
 The file is a five column TSV file, with colums  
-oclc : the oclc number 
-local_id : the item ID that matched (not the mms id)
-item_type : mono(graph), multi(part), or serial
-Access: allow, deny or blank
-rights : many varietes
+* oclc : the oclc number 
+* local_id : the item ID that matched (not the mms id)
+* item_type : mono(graph), multi(part), or serial
+* Access: allow, deny or blank
+* rights : many varieties
 
 With the Emergency Temporary access, we will have access to all of the items listed as allow or deny. If the access column was empty, it means hathi does not have a copy of it, so there is nothing to link to.
 
@@ -17,14 +17,14 @@ My commands were
 cat overlap_20200316_temple.tsv | csvgrep -t -c 3 -m serial | csvgrep -c -4 -r ".+"
 ```
 Breaking that down,
- `cat overlap_20200316_temple.tsv` :  we cat the file to allow other tools to treat it as stdin
-`csvgrep -t -c 3 -m serial` : csvgrep is a tool from the csvkit toolkit. 
-`-t` indicates it is tab delimted instead of comma delimited
-`-c 3` indicates which column(s) we should search in
-`-m serial` indicates the search term to use in the selected columns
-csvgrep -c -4 -r ".+" : we pipe it to another csvgrep process for more refinement
-`-c 4` : column 4 (access) this time 
-`-r “.+”` saerch with a regex that requires at least one character. Since a lack of value indicates that HT does not have the item, we just want to get items that have some value
+* `cat overlap_20200316_temple.tsv` :  we cat the file to allow other tools to treat it as stdin
+  * `csvgrep -t -c 3 -m serial` : csvgrep is a tool from the csvkit toolkit. 
+  * `-t` indicates it is tab delimted instead of comma delimited
+  * `-c 3` indicates which column(s) we should search in
+  * `-m serial` indicates the search term to use in the selected columns
+* `csvgrep -c -4 -r ".+"` : we pipe it to another csvgrep process for more refinement
+  * `-c 4` : column 4 (access) this time 
+  * `-r “.+”` saerch with a regex that requires at least one character. Since a lack of value indicates that HT does not have the item, we just want to get items that have some value
 
 This outputs a csv file that only includes the serials we are going to have access to through the ETAS program.
 
@@ -190,3 +190,72 @@ and a limited set of hathis IDs related to items in our overlap report.
 Still clocks in at 65MB, so a little bigger than I'd hoped (I'd like to be able to load the full csv into memory). So I used csvcut again to excise the columns we don't need, specifically item_type,access, and rights. Down to 54M.
 
 So now we have our list, but the number of records in the joined file doesn't match the number of records in the overlap report. Uh oh
+
+running csvstat on the join file produces some interesting results
+
+```
+  1. "oclc"
+
+	Type of data:          Number
+	Contains null values:  False
+	Unique values:         614893
+	Smallest value:        17
+	Largest value:         1,019,844,429
+	Sum:                   22,870,059,918,856
+	Mean:                  21,870,428.255
+	Median:                3,452,022
+	StDev:                 68,183,400.685
+	Most common values:    1,175,417 (144x)
+	                       265,046 (90x)
+	                       711,022 (90x)
+	                       217,758 (84x)
+	                       259,219 (80x)
+
+  2. "local_id"
+
+	Type of data:          Number
+	Contains null values:  False
+	Unique values:         738527
+	Smallest value:        23,237,130,010,003,811
+	Largest value:         23,427,799,980,003,811
+	Sum:                   24,351,650,953,430,935,189,377
+	Mean:                  23,287,260,153,590,762.221
+	Median:                23,286,331,370,003,811
+	StDev:                 29,537,850,986,749.962
+	Most common values:    23,304,874,110,003,811 (26x)
+	                       23,251,931,190,003,811 (26x)
+	                       23,322,074,210,003,811 (22x)
+	                       23,280,098,830,003,811 (22x)
+	                       23,293,578,800,003,811 (20x)
+
+  3. "htid"
+
+	Type of data:          Text
+	Contains null values:  False
+	Unique values:         843988
+	Longest value:         25 characters
+	Most common values:    mdp.39015072135042 (24x)
+	                       mdp.39015000687783 (24x)
+	                       mdp.39015005304780 (24x)
+	                       mdp.39015066017032 (24x)
+	                       mdp.39015064422515 (24x)
+
+  4. "ht_bib_key"
+
+	Type of data:          Number
+	Contains null values:  False
+	Unique values:         621654
+	Smallest value:        9
+	Largest value:         102,691,365
+	Sum:                   6,990,695,082,524
+	Mean:                  6,685,137.503
+	Median:                1,503,187
+	StDev:                 19,609,975.452
+	Most common values:    1,452,934 (144x)
+	                       3,838 (90x)
+	                       427,209 (84x)
+	                       1,109,812 (80x)
+	                       1,274,588 (77x)
+
+Row count: 1045707
+```
