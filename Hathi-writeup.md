@@ -110,7 +110,7 @@ csvstat  ht_overlap_mono.csv
 ```
 Particularly usefaul are the reports for item_type, access, and rights
 
-All have no null values, as expected, indicating we do not have any non-HT items in our list
+All have no null values, as expected, indicating we do not have any non-HT items in our list, so the output is as expected.
 
 And the unique values for access, show us that the only two values present are allow and deny. Perfect.
 
@@ -121,17 +121,17 @@ Connecting the records to items in our solr index during the traject indexing pr
 Bu that’s for next time
 Now it’s next time
 
-I have downloaded the tsv of metadat of al of their records from https://www.hathitrust.org/hathifiles
+I have downloaded the tsv of metadata of all of the Hathi Trust records from https://www.hathitrust.org/hathifiles
 
-Specifically, I downloaded hathi_full_20200201.txt.gz and hathi_field_list.txt 
+Specifically, I downloaded [hathi_full_20200201.txt.gz](https://www.hathitrust.org/filebrowser/download/291461) and [hathi_field_list.txt](https://www.hathitrust.org/filebrowser/download/269539).
 
-I want the final file to have headers, so the first this I did was save `hathi_fieild_list.txt` to a new file called `hathi_with_headers` and then append the full record listing into that. To avoid unzipping the full record file first, I used gzcat
+I want the final file to have headers, so the first thing I did was save `hathi_fieild_list.txt` to a new file called `hathi_with_headers` and then append the full record listing into that. To avoid unzipping the full record file first, I used gzcat
 
 ```gzcat hathi_full_20200201.txt.gz >> hathi_with_headers```
 
-This file is about 6GB, so totally unwieldly to work with, so first thing I’m going to want to do is shrink it using some filtering. As this is another tsv file, csvkit to the rescue.
+This file is about 4.3GB, so totally unwieldy to work with, so first thing I’m going to want to do is shrink it using some filtering. As this is another tsv file, csvkit to the rescue.
 
-Since we previously split up our overlap files by type (mono, serial, and multi), we’re going to do the same for the full record list, hopefully to get this down to manageable set of chunks to work with. What’s odd though, is that hathis full record file uses a different set of terms of those types. The values are instead BK, SE, MP, which I interpret as Book, Serial, and MultiPart.
+Since we previously split up our overlap files by type (mono, serial, and multi), we’re going to do the same for the full record list, hopefully to get this down to manageable set of chunks to work with. What’s odd though, is that Hathi's full record file uses a different set of terms of those types. The values are instead BK, SE, MP, which I interpret as Book, Serial, and MultiPart.
 
 So, to get just the books from the hathi full record list I run
 
@@ -259,3 +259,64 @@ running csvstat on the join file produces some interesting results
 
 Row count: 1045707
 ```
+
+----
+
+
+So, it turns out my mental model of my original data was all wrong. The Hathi Metadata file has many records with the same oclc_num, representing either difeerent digitized copies of the same item, or multiple volumes of the same item. Additionally, the overlapping report contained many entries with duplicate oclc numbers, because the report is at the physical item level, letting Hathi know how many copies of something we have so they know how many users to allow access to it. So...we need to apply some `uniq` to this.
+
+Finally, I only realized in the course of this exploration that the best ID to use for linking is not the `htid`, which links to an individual instance of an record, often without much context, but the ht_bib_key which links to a landing page with all copies of an item, plus ueful metadata to let users know they have landed in the right place.
+
+So, going back to `hathi_with_headers`, I ran
+
+`csvcut -t -c 4,8 -z 1310720 hathi_with_header  > hathi_with_header_all_types_oclc_and_bibkeyid.csv`
+
+to get just the oclc number and ht_bib_key for all rows, then
+
+```
+csvgrep -c 1,2 -r ".+"  hathi_with_header_all_types_oclc_and_bibkeyid.csv > hathi_with_header_all_types_oclc_and_bibkeyid_no_nulls.csv
+```
+
+to remove lines without either an oclc number or ht_bib_key, and then finally
+
+```
+cat hathi_with_header_all_types_oclc_and_bibkeyid_no_nulls.csv | uniq > hathi_with_header_all_types_oclc_and_bibkeyid_unique.csv
+```
+
+used the standard *nix `uniq` command to remove duplicate lines. Luckily, the Hathi file is already sorted, with rows with the same oclc num being next to each other. `uniq` requires data to be sorted to work.
+
+So now we have a file with all of the Hathi items with just an oclc number and a ht_bib_key. Now what we need is an list of oclc numbers to filter it by.
+
+So, going back to our original overalp report, we can run
+
+```
+csvgrep -t -c -4 -r ".+" overlap_20200316_temple.tsv | csvcut -c 1 > overlap_all.csv
+```
+
+to get a list of items of all types but limit it to just the oclc number. But that list contains some repeated oclc numbers that we want to eliminate, so
+
+```
+cat overlap_all.csv | csvsort | uniq > overlap_all_unique.csv
+
+```
+ we use `csvsort` to sort the row (not all oclc numbers were in adjacent rows), while retaining the first row as the header.
+
+So, no we have the second file we need, which is just a big list of oclc numbers. But how to filter the full list by the second? 
+
+My first thought was to use `csvjoin` again, but it returned an empty csv file. And reflecting on it, there was nothing to actually "join" in the SQL sense, since one of the csv files was a one column set of id's to be used fo r the join.
+
+What I really wanted to do was filter the Hathi records csv by the overlap csv. And filtering is exactly what `csvgrep` does. And even more impressively, reading the docs, it turns out csvgrep implements a `-f` flag which uses the lines of a file as the filter criteria. 
+
+So...
+
+```
+csvgrep -c 2 -f overlap_all_unique.csv hathi_with_header_all_types_oclc_and_bibkeyid_unique.csv > hathi_filtered_by_overlap.csv
+```
+
+got me the exact set of data I was looking for. And it comes in at just 12MB. Small enough to quickly grep for oclc numbers while we are indexing records to see what Hathi bib key we want to add.
+
+
+
+---
+What I really wanted during this process was a simple way to visualize the data, like
+* show me all rows where more than one coolum overlaps
