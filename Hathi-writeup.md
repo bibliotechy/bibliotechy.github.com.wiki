@@ -1,30 +1,40 @@
-Recieved Hathi Trust overalp report based on our heloding sent in 2018. A bit out of date, but still useful.
+With the closing of Temple University's physical libraries due to covid-19, and thus the lodss of access to our physical collections, library staff have been scrambling to get as much additional content online as possible. We've subscribed to hundreds of bundles of online journals and other scholarly content to try to fill some of the gaps.
 
-The file is a five column TSV file, with colums  
-* oclc : the oclc number 
-* local_id : the item ID that matched (not the mms id)
+ANother avenue we have started down is taking advantage ofthe HathiTrust [Emergency Temporary Access Service](https://www.hathitrust.org/covid-19-response) (ETAS). HathiTrust is a "partnership of academic and research institutions, offering a collection of millions of titles digitized from libraries around the world." Generally, the copyright restricted content they have digitized is unavailable, but that is temporarily being waived for partner institutions who hold physical copies of items in their collections.
+
+To be part of this ETAS, we sent Hathi a listing of our physical holdings, which they processed to calculate an overlap report used to determine which items in their collection our users should have access to, and how many "copies" of each item were availble to our users. Importantly for us, they also send the report back to us to do with as we will. The rest of this blog post will detail the process we went through to understand that data and massage it into shape so we could include it in our ETL process that populates our library catalog, to ultimately provide links from catalog records to the HathiTrust record page where our users coudl access the digitized copy. It turns out that this blog post is also about the amazing set of tools provided by [csvkit](https://csvkit.readthedocs.io/en/latest/), because I used them almost exclusively to do this work. It was also my first time using these tools.
+
+------
+## Understanding the data
+
+### The overlap report
+
+The overlap file provided by Hathi is a five column TSV file, with columns  
+* oclc : the oclc number
+* local_id : the item ID of the physical item matched
 * item_type : mono(graph), multi(part), or serial
-* Access: allow, deny or blank
-* rights : many varieties
+* access: allow, deny or blank
+* rights : many different values, none of which are important for our use case.
 
-With the Emergency Temporary access, we will have access to all of the items listed as allow or deny. If the access column was empty, it means hathi does not have a copy of it, so there is nothing to link to.
+The file is about 100M, so not enormous, but big enough that some process were a bit slow. There isn't really documetation of the overlap file that I know of, but I was able to infer it from browing the data a bit, and from looking at the  
 
-I decided to split the data into the three data types using the wonderful csvkit
+With the ETAS, we will have access to all of the items with either `allow` or `deny` in the access column. If the access column is empty, it means Hathi does not have a copy of it, so there is nothing to link to.
+
+I decided to split the data  by item_type using csvkit.
 
 My commands were
 
 ```
-cat overlap_20200316_temple.tsv | csvgrep -t -c 3 -m serial | csvgrep -c -4 -r ".+"
+csvgrep -t -c 3 -m serial overlap_20200316_temple.tsv | csvgrep -c -4 -r ".+"
 ```
 Breaking that down,
-* `cat overlap_20200316_temple.tsv` :  we cat the file to allow other tools to treat it as stdin
-  * `csvgrep -t -c 3 -m serial` : csvgrep is a tool from the csvkit toolkit. 
-  * `-t` indicates it is tab delimted instead of comma delimited
-  * `-c 3` indicates which column(s) we should search in
-  * `-m serial` indicates the search term to use in the selected columns
-* `csvgrep -c -4 -r ".+"` : we pipe it to another csvgrep process for more refinement
+* `csvgrep -t -c 3 -m serial` : csvgrep is a tool from the csvkit toolkit that is like grep, but for tabular data.
+  * `-t`: indicates it is tab delimted instead of comma delimited data
+  * `-c 3`: indicates which column(s) we should search in
+  * `-m serial`: indicates the search term to use in the selected columns
+* ` | csvgrep -c -4 -r ".+"` : we pipe it to another csvgrep process for more refinement
   * `-c 4` : column 4 (access) this time 
-  * `-r “.+”` saerch with a regex that requires at least one character. Since a lack of value indicates that HT does not have the item, we just want to get items that have some value
+  * `-r “.+”`: regex search that requires at least one character. Since a lack of value indicates that HT does not have the item, we want to filter out empty columns.
 
 This outputs a csv file that only includes the serials we are going to have access to through the ETAS program.
 
