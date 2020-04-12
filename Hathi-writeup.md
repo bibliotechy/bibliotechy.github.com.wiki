@@ -1,44 +1,52 @@
-With the closing of Temple University's physical libraries due to covid-19, and thus the lodss of access to our physical collections, library staff have been scrambling to get as much additional content online as possible. We've subscribed to hundreds of bundles of online journals and other scholarly content to try to fill some of the gaps.
+With the closing of Temple University's physical libraries due to covid-19, and thus the loss of access to our physical collections, library staff have been scrambling to get as much additional content online as possible. We've subscribed to hundreds of bundles of online journals and other scholarly content to try to fill some of the gaps.
 
-ANother avenue we have started down is taking advantage ofthe HathiTrust [Emergency Temporary Access Service](https://www.hathitrust.org/covid-19-response) (ETAS). HathiTrust is a "partnership of academic and research institutions, offering a collection of millions of titles digitized from libraries around the world." Generally, the copyright restricted content they have digitized is unavailable, but that is temporarily being waived for partner institutions who hold physical copies of items in their collections.
+Another avenue we have started down is taking advantage of the HathiTrust [Emergency Temporary Access Service](https://www.hathitrust.org/covid-19-response) (ETAS). HathiTrust is a "partnership of academic and research institutions, offering a collection of millions of titles digitized from libraries around the world." Generally, the copyright restricted content they have digitized is unavailable, but that restriction is temporarily being waived for partner institutions who hold physical copies of items in their collections, via digital controlled lending program.
 
-To be part of this ETAS, we sent Hathi a listing of our physical holdings, which they processed to calculate an overlap report used to determine which items in their collection our users should have access to, and how many "copies" of each item were availble to our users. Importantly for us, they also send the report back to us to do with as we will. The rest of this blog post will detail the process we went through to understand that data and massage it into shape so we could include it in our ETL process that populates our library catalog, to ultimately provide links from catalog records to the HathiTrust record page where our users coudl access the digitized copy. It turns out that this blog post is also about the amazing set of tools provided by [csvkit](https://csvkit.readthedocs.io/en/latest/), because I used them almost exclusively to do this work. It was also my first time using these tools.
+To take advantage of the digital lending, we sent Hathi a listing of our physical holdings, which they processed to calculate an overlap report used to determine which items in their collection our users should have access to, and how many digital "copies" of each item would available to our users. Importantly for us, they also send the report back to us so we get an understanding of what is available. The rest of this blog post will detail the process we went through to understand that data and massage it into shape so we could include it in our ETL process that populates our library catalog, with the end goal of linking from catalog records to the HathiTrust record page where our users can access the digitized copy. 
+
+This blog post is also about the amazing set of unix-like tools provided by [csvkit](https://csvkit.readthedocs.io/en/latest/), because I used them almost exclusively to do this work. It was my first time using these tools, and they were perfect for the job and well documented, so they deserve some praise, which they'll get below.
+
+Also, huge shout out to [Frances Webb's blog post](http://blogs.cornell.edu/discoveryandaccess/2020/04/01/adding-hathitrust-emergency-access-links/) on how Cornell worked with the Hathi overlap report to get links into their catalog, as it helped me skip a few steps in understanding the shape of data, and some pitfalls to avoid.
 
 ------
 ## Understanding the data
 
+While I was certainly aware of HathiTrust and their digitized collections before this, I had never dug into the details of how they model their data, what an overlap report would provide. Their [data documentation](https://www.hathitrust.org/data) was helpful, but I needed a bit more hands on digging in our data to really understand it. Since our ultimate goal was links from our catalog, I started with the overlap report which references items in our collections.
+
 ### The overlap report
 
 The overlap file provided by Hathi is a five column TSV file, with columns  
-* oclc : the oclc number
-* local_id : the item ID of the physical item matched
-* item_type : mono(graph), multi(part), or serial
+* oclc : the OCLC number
+* local_id : the item ID of the physical item held by Temple
+* item_type : One of three values - mono(graph), multi(part?), or serial
 * access: allow, deny or blank
 * rights : many different values, none of which are important for our use case.
 
-The file is about 100M, so not enormous, but big enough that some process were a bit slow. There isn't really documetation of the overlap file that I know of, but I was able to infer it from browing the data a bit, and from looking at the  
+The file is about 100Mb, so not enormous, but big enough that some process were a bit slow. There wasn't any documentation of the overlap file that I know of, but I was able to infer some stuff from browsing the data a bit, and from looking at the hathi data documentionn. 
 
-With the ETAS, we will have access to all of the items with either `allow` or `deny` in the access column. If the access column is empty, it means Hathi does not have a copy of it, so there is nothing to link to.
+During the ETAS, we will have access to all of the items with either `allow` or `deny` in the access column. If the access column is empty, it means Hathi does not have a copy of it, so there is nothing to link to, so we can effectively ignore those.
 
-I decided to split the data  by item_type using csvkit.
+Since I need to filter out rows by value, I decided to use [`csvgrep`](https://csvkit.readthedocs.io/en/latest/scripts/csvgrep.html), which is a lot like unix grep, except it allows you to focus on the data in particular columns of a line. Without it I'd probably be piping `grep` outputs to Cthulhu-level-terrible `awk` commands that I'd almost certainly be ashamed to share with the world. 
 
-My commands were
+I also decided to to split the data by `item_type`, so I'd have some smaller files to work with, which `csvgrep` is great for as well.
+
+My commands followed the pattern of
 
 ```
-csvgrep -t -c 3 -m serial overlap_20200316_temple.tsv | csvgrep -c -4 -r ".+"
+csvgrep -t -c 3 -m mono overlap_20200316_temple.tsv | csvgrep -c -4 -r ".+"
 ```
 Breaking that down,
-* `csvgrep -t -c 3 -m serial` : csvgrep is a tool from the csvkit toolkit that is like grep, but for tabular data.
-  * `-t`: indicates it is tab delimted instead of comma delimited data
-  * `-c 3`: indicates which column(s) we should search in
-  * `-m serial`: indicates the search term to use in the selected columns
+* `csvgrep -t -c 3 -m mono` : 
+  * `-t`: indicates it is tab delimited instead of comma delimited data
+  * `-c 3`: indicates which column we should search in (item_type)
+  * `-m mono`: indicates the search term to use in the selected columns
 * ` | csvgrep -c -4 -r ".+"` : we pipe it to another csvgrep process for more refinement
   * `-c 4` : column 4 (access) this time 
   * `-r “.+”`: regex search that requires at least one character. Since a lack of value indicates that HT does not have the item, we want to filter out empty columns.
 
-This outputs a csv file that only includes the serials we are going to have access to through the ETAS program.
+This outputs a csv file that only includes the monographs we are going to have access to through the ETAS program, in a ~30MB file with 770,077 lines. 
 
-The I do the same for multi part and mono 
+Then I did the same for multipart and serials 
 
 ```
 cat overlap_20200316_temple.tsv | csvgrep -t -c 3 -m multi | csvgrep -c -4 -r ".+"
@@ -48,8 +56,7 @@ cat overlap_20200316_temple.tsv | csvgrep -t -c 3 -m multi | csvgrep -c -4 -r ".
 cat overlap_20200316_temple.tsv | csvgrep -t -c 3 -m mono | csvgrep -c -4 -r ".+"
 ```
 
-
-Next I run a quick csvstat on each output file to ensure the data looks how I expect it.  
+Now, with some more consistent data to work with, I needed to understand a bit more about what was in the data. I decided to try `csvstat` on each output file to ensure, to see if it would help.
 
 ```
 csvstat  ht_overlap_mono.csv
@@ -118,11 +125,19 @@ csvstat  ht_overlap_mono.csv
                            pdus (18164x)
                            ic-world (854x)
 ```
-Particularly usefaul are the reports for item_type, access, and rights
 
-All have no null values, as expected, indicating we do not have any non-HT items in our list, so the output is as expected.
+`csvstat` outputs a lot more analysis than I expected (and was a bit noisy with our numberic identifiers), but there are some particularly useful items in there, specifically the 
+* reports for item_type, access, and rights report that they have no null values, indicating we have removed the rows for which Hathi does not have a copy.
+* unique values for access, show us that the only two values present are allow and deny. The ETAS means we get access to deny as well as access, so that's exactly what we were looking for.
 
-And the unique values for access, show us that the only two values present are allow and deny. Perfect.
+Two pieces of data that I initially missed, but would have been useful to consider at the time were the "number of unique values" and the "most common values" for `oclc` and `local_id`. In my initial mental model,  the `oclc` numbers and our `local_id`s were unique per row, but the report values
+* oclc
+  * number of unique values: 637,894
+  * most common values: 1175417 (24)
+* local_id
+  * number of unique values: 764,783
+  * most common values: 23318950640003811 (3x)
+showed a different story. Much less than the 770,076 rows of data. Knowing that would have helped to correct my mental model, but I initially just glazed over it. So, `csvstat` provided lots of assistance, even if I wasn't yet ready to receive it.
 
 Now that we have these three files, we can move on to the next step in our process.
 
