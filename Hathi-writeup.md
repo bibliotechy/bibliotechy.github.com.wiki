@@ -28,12 +28,11 @@ During the ETAS, we will have access to all of the items with either `allow` or 
 
 Since I need to filter out rows by value, I decided to use [`csvgrep`](https://csvkit.readthedocs.io/en/latest/scripts/csvgrep.html), which is a lot like unix grep, except it allows you to focus on the data in particular columns of a line. Without it I'd probably be piping `grep` outputs to Cthulhu-level-terrible `awk` commands that I'd almost certainly be ashamed to share with the world. 
 
-I also decided to to split the data by `item_type`, so I'd have some smaller files to work with, which `csvgrep` is great for as well.
+I also decided to to split the data by `item_type`, as I wondered if monographs and multi-part or serials might require a different approaches when mapping from local identifiers to those held by Hathi. Also, having some smaller files to work with would almost certainly mean that the processing, and hence feedback on my assumptions, would be quicker. 
 
-My commands followed the pattern of
-
+My command looked something like
 ```
-csvgrep -t -c 3 -m mono overlap_20200316_temple.tsv | csvgrep -c -4 -r ".+"
+csvgrep -t -c 3 -m mono overlap_20200316_temple.tsv | csvgrep -c -4 -r ".+" > ht_overlap_mono.csv
 ```
 Breaking that down,
 * `csvgrep -t -c 3 -m mono` : 
@@ -56,7 +55,7 @@ cat overlap_20200316_temple.tsv | csvgrep -t -c 3 -m multi | csvgrep -c -4 -r ".
 cat overlap_20200316_temple.tsv | csvgrep -t -c 3 -m mono | csvgrep -c -4 -r ".+"
 ```
 
-Now, with some more consistent data to work with, I needed to understand a bit more about what was in the data. I decided to try `csvstat` on each output file to ensure, to see if it would help.
+Now, with some more consistent data to work with, I needed to understand a bit more about what was in the data. Poking through the files with my text editor gave me a bit of a sense, but I wanted a higher level view. I decided to try `csvstat` on each output file to ensure, to see if it would help.
 
 ```
 csvstat  ht_overlap_mono.csv
@@ -139,7 +138,10 @@ Two pieces of data that I initially missed, but would have been useful to consid
   * most common values: 23318950640003811 (3x)
 showed a different story. Much less than the 770,076 rows of data. Knowing that would have helped to correct my mental model, but I initially just glazed over it. So, `csvstat` provided lots of assistance, even if I wasn't yet ready to receive it.
 
-Now that we have these three files, we can move on to the next step in our process.
+Now that we have these three files, representing the physical items in our collection Hathi knows we have, we can move on to figuring how to map those item records to Hathi URLs that will allow our users to access the items. 
+
+## Connecting to Hathi Records
+
 
 Connecting the records to items in our solr index during the traject indexing process. 
 
